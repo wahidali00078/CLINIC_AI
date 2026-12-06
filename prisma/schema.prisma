@@ -1,0 +1,351 @@
+// ClinicAI — AI-Based Clinic Setup Assistant
+// Additive PostgreSQL Prisma Schema (safe migrations: never drops or renames existing fields)
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  DOCTOR
+  CONSULTANT
+  STUDENT
+  ADMIN
+}
+
+enum SubscriptionPlan {
+  FREE
+  PRO
+  CONSULTANT
+}
+
+enum ScenarioMode {
+  CONSERVATIVE
+  EXPECTED
+  OPTIMISTIC
+}
+
+enum EquipmentCondition {
+  NEW
+  REFURBISHED
+}
+
+enum EquipmentPriority {
+  ESSENTIAL
+  RECOMMENDED
+  OPTIONAL
+}
+
+enum LegalStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  COMPLETED
+  NOT_APPLICABLE
+}
+
+enum DataSourceBadge {
+  USER_INPUT
+  CLINICAI_ESTIMATE
+  REFERENCE_BENCHMARK
+  VERIFIED_DATA
+}
+
+model User {
+  id                 String           @id @default(cuid())
+  email              String           @unique
+  name               String
+  passwordHash       String?
+  googleId           String?          @unique
+  role               UserRole         @default(DOCTOR)
+  plan               SubscriptionPlan @default(FREE)
+  phone              String?
+  organizationName   String?
+  language           String           @default("en")
+  emailVerified      Boolean          @default(false)
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+
+  clinics            Clinic[]
+  sharedReports      SharedReport[]
+  vendorQuoteLeads   VendorQuoteLead[]
+  analyticsEvents    AnalyticsEvent[]
+  razorpayOrders     RazorpayOrder[]
+
+  @@index([role])
+  @@index([plan])
+}
+
+model Clinic {
+  id                       String         @id @default(cuid())
+  userId                   String
+  user                     User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  name                     String
+  clientName               String?
+  speciality               String         @default("General")
+  clinicType               String         @default("Single Doctor")
+  logoDataUrl              String?        @db.Text
+  activeScenario           ScenarioMode   @default(EXPECTED)
+
+  // Location & Rent Benchmark
+  state                    String         @default("Rajasthan")
+  city                     String         @default("Jaipur")
+  locality                 String?
+  cityTier                 String         @default("Tier 2")
+  approxAreaSqFt           Int            @default(600)
+  monthlyRentInr           Int            @default(45000)
+  rentPerSqFtInr           Float?
+  localityBenchmarkSqFtInr Float?
+  latitude                 Float?
+  longitude                Float?
+  competitionScore         Int?
+  nearbyClinicsCount       Int?
+  nearbyPharmaciesCount    Int?
+  nearbyHospitalsCount     Int?
+  catchmentPopulationEst   Int?
+  incomeBracketEst         String?
+
+  // Financial & Ramp-Up Assumptions
+  targetPatientsPerDay     Int            @default(25)
+  avgConsultationFeeInr    Int            @default(500)
+  avgProcedureRevenueInr   Int            @default(200)
+  workingDaysPerMonth      Int            @default(26)
+  rampUpStartPercent       Int            @default(30)
+  rampUpFullMonth          Int            @default(6)
+  workingCapitalMonths     Int            @default(6)
+  contingencyPercent       Float          @default(10)
+  interiorCostPerSqFtInr   Int            @default(1400)
+  securityDepositMonths    Int            @default(3)
+  monthlyUtilitiesInr      Int            @default(18000)
+  monthlyMarketingInr      Int            @default(15000)
+  monthlyConsumablesInr    Int            @default(20000)
+  monthlySoftwareInr       Int            @default(4000)
+  monthlyMiscOpExInr       Int            @default(10000)
+
+  // Cached AI Outputs & Metadata
+  aiExecutiveSummary       String?        @db.Text
+  aiFiveYearVision         String?        @db.Text
+  lastRiskScore            Int?
+  dataLastUpdated          DateTime       @default(now())
+  createdAt                DateTime       @default(now())
+  updatedAt                DateTime       @updatedAt
+
+  equipmentItems           EquipmentItem[]
+  staffRoles               StaffRole[]
+  legalChecklistItems      LegalChecklistItem[]
+  launchTasks              LaunchTask[]
+  marketingChannels        MarketingChannel[]
+  planVersions             PlanVersion[]
+  sharedReports            SharedReport[]
+  vendorQuoteLeads         VendorQuoteLead[]
+
+  @@index([userId])
+  @@index([state, city])
+  @@index([speciality])
+}
+
+model EquipmentCatalogItem {
+  id                  String            @id @default(cuid())
+  speciality          String
+  name                String
+  category            String
+  vendorType          String
+  priority            EquipmentPriority @default(ESSENTIAL)
+  minPriceInr         Int
+  typicalPriceInr     Int
+  maxPriceInr         Int
+  refurbishedDiscount Float             @default(0.35)
+  sourceBadge         DataSourceBadge   @default(REFERENCE_BENCHMARK)
+  lastUpdated         DateTime          @default(now())
+  createdAt           DateTime          @default(now())
+  updatedAt           DateTime          @updatedAt
+
+  @@index([speciality])
+  @@index([priority])
+}
+
+model EquipmentItem {
+  id               String             @id @default(cuid())
+  clinicId         String
+  clinic           Clinic             @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  name             String
+  category         String
+  vendorType       String             @default("Authorized Dealer")
+  priority         EquipmentPriority  @default(ESSENTIAL)
+  condition        EquipmentCondition @default(NEW)
+  quantity         Int                @default(1)
+  minPriceInr      Int                @default(0)
+  typicalPriceInr  Int                @default(0)
+  maxPriceInr      Int                @default(0)
+  unitPriceInr     Int
+  sourceBadge      DataSourceBadge    @default(CLINICAI_ESTIMATE)
+  notes            String?
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+
+  @@index([clinicId])
+}
+
+model StaffRole {
+  id               String          @id @default(cuid())
+  clinicId         String
+  clinic           Clinic          @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  roleTitle        String
+  count            Int             @default(1)
+  monthlySalaryInr Int
+  qualification    String?
+  shiftTiming      String?
+  sourceBadge      DataSourceBadge @default(CLINICAI_ESTIMATE)
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  @@index([clinicId])
+}
+
+model LegalChecklistItem {
+  id                 String          @id @default(cuid())
+  clinicId           String
+  clinic             Clinic          @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  state              String
+  title              String
+  authority          String
+  status             LegalStatus     @default(NOT_STARTED)
+  typicalCostInr     Int             @default(0)
+  typicalTimelineWks Int             @default(4)
+  startWeek          Int             @default(1)
+  portalUrl          String?
+  mandatory          Boolean         @default(true)
+  sourceBadge        DataSourceBadge @default(REFERENCE_BENCHMARK)
+  notes              String?
+  updatedAt          DateTime        @updatedAt
+
+  @@index([clinicId])
+  @@index([state])
+}
+
+model LaunchTask {
+  id          String   @id @default(cuid())
+  clinicId    String
+  clinic      Clinic   @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  phase       String   // Days 1-30, Days 31-60, Days 61-90
+  title       String
+  owner       String?
+  completed   Boolean  @default(false)
+  dueDay      Int      @default(30)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([clinicId])
+}
+
+model MarketingChannel {
+  id               String   @id @default(cuid())
+  clinicId         String
+  clinic           Clinic   @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  name             String
+  monthlyBudgetInr Int      @default(0)
+  expectedLeads    Int      @default(0)
+  enabled          Boolean  @default(true)
+  updatedAt        DateTime @updatedAt
+
+  @@index([clinicId])
+}
+
+model PlanVersion {
+  id           String   @id @default(cuid())
+  clinicId     String
+  clinic       Clinic   @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  label        String
+  snapshotJson Json
+  createdAt    DateTime @default(now())
+
+  @@index([clinicId, createdAt])
+}
+
+model SharedReport {
+  id           String    @id @default(cuid())
+  token        String    @unique
+  clinicId     String
+  clinic       Clinic    @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  createdById  String
+  createdBy    User      @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  passwordHash String?
+  snapshotJson Json
+  expiresAt    DateTime?
+  viewsCount   Int       @default(0)
+  createdAt    DateTime  @default(now())
+
+  @@index([token])
+  @@index([clinicId])
+}
+
+model VendorListing {
+  id            String            @id @default(cuid())
+  name          String
+  category      String            // Equipment, Interiors, Clinic Software, Signage, Pharma
+  cityCoverage  String[]
+  specialities  String[]
+  verified      Boolean           @default(true)
+  priceTier     String            @default("Mid-Range")
+  contactEmail  String?
+  websiteUrl    String?
+  description   String?
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  quoteLeads    VendorQuoteLead[]
+
+  @@index([category])
+}
+
+model VendorQuoteLead {
+  id           String        @id @default(cuid())
+  vendorId     String
+  vendor       VendorListing @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  userId       String?
+  user         User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  clinicId     String?
+  clinic       Clinic?       @relation(fields: [clinicId], references: [id], onDelete: SetNull)
+  contactName  String
+  contactPhone String
+  contactEmail String?
+  city         String
+  requirement  String
+  budgetInr    Int?
+  status       String        @default("NEW")
+  createdAt    DateTime      @default(now())
+
+  @@index([vendorId])
+  @@index([status])
+}
+
+model RazorpayOrder {
+  id                String           @id @default(cuid())
+  userId            String
+  user              User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  razorpayOrderId   String           @unique
+  plan              SubscriptionPlan
+  amountPaise       Int
+  currency          String           @default("INR")
+  status            String           @default("CREATED")
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  @@index([userId])
+}
+
+model AnalyticsEvent {
+  id        String   @id @default(cuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  eventType String   // stage_completed, report_downloaded, ai_review_run, share_created
+  stageKey  String?
+  metadata  Json?
+  createdAt DateTime @default(now())
+
+  @@index([eventType, createdAt])
+}
